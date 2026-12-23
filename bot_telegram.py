@@ -377,10 +377,9 @@ async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await msg_espera.edit_text(f"❌ Error procesando audio: {str(e)}")
 
 
-def main():
+def build_application():
     if not TELEGRAM_BOT_TOKEN:
-        print("ERROR: Por favor coloca tu TELEGRAM_BOT_TOKEN en el archivo .env")
-        return
+        raise ValueError("TELEGRAM_BOT_TOKEN no configurado")
 
     app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
 
@@ -391,7 +390,15 @@ def main():
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
     app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice))
+    return app
 
+
+def main():
+    if not TELEGRAM_BOT_TOKEN:
+        print("ERROR: Por favor coloca tu TELEGRAM_BOT_TOKEN en el archivo .env")
+        return
+
+    app = build_application()
     print("🤖 Bot Asistente de Siniestros y Combustible iniciado (v2 con Media Groups)...")
     app.run_polling()
 

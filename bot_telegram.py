@@ -135,6 +135,36 @@ async def procesar_conjunto_imagenes(photos: List[bytes], caption: str, message)
             else:
                 await msg_espera.edit_text(f"❌ Error al registrar en 'Registro': {res.get('message')}")
 
+        elif tipo == "SINIESTROS_MULTIPLES":
+            items = resultado.get("items", [])
+            if not items:
+                await msg_espera.edit_text("⚠️ No se pudieron extraer siniestros del álbum.")
+                return
+
+            bloques = []
+            for item in items:
+                res = sheets_client.registrar_siniestro(item)
+                if res.get("status") == "success":
+                    data = res.get("data", {})
+                    bloques.append(
+                        f"✅ *Fila {data.get('fila', '')}* | {data.get('aseguradora')} `{data.get('reporte')}`\n"
+                        f"   📅 {data.get('fecha')} | 📍 {data.get('ubicacion')}\n"
+                        f"   🚗 {data.get('vehiculo')} | 💳 Total: *{data.get('total')}*"
+                    )
+                else:
+                    bloques.append(
+                        f"❌ Error en `{item.get('reporte', 'S/N')}`: {res.get('message')}"
+                    )
+
+            respuesta = (
+                f"📋 *¡{len(items)} Siniestros Procesados!*\n"
+                "━━━━━━━━━━━━━━━━━━━━\n"
+                + "\n\n".join(bloques)
+                + "\n━━━━━━━━━━━━━━━━━━━━\n"
+                "✅ _Columnas A a E guardadas. Fórmulas intactas._"
+            )
+            await msg_espera.edit_text(respuesta, parse_mode="Markdown")
+
         elif tipo == "COMBUSTIBLE":
             # Pestaña 'Control Combustible' (solo columnas manuales)
             res = sheets_client.registrar_combustible(resultado)

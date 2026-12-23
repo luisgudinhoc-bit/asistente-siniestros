@@ -165,14 +165,21 @@ function ejecutarAnalisisVision(chatId, fileIds, caption) {
 
     Clasifica en UNO de los dos tipos y responde ÚNICAMENTE en JSON estricto:
 
-    OPCIÓN 1: SINIESTRO (captura de chat/cabina de despacho)
+    OPCIÓN 1: SINIESTRO (captura de chat/cabina de despacho o pantalla de escritorio "Reporte de Autos" de CHUBB)
+    Reglas clave:
+    - Si es pantalla de Windows "Reporte de Autos" (campos "No. Reporte" R26L..., "Siniestro" QA26L.../DA26L..., "Bien afectado", "Coincidencias Sap"):
+      * aseguradora: SIEMPRE "CHUBB"
+      * reporte: SIEMPRE usa el campo "Siniestro" (ej. QA26L019633), NO "No. Reporte"
+      * vehiculo: campo "Bien afectado" en MAYÚSCULAS
+      * fecha: "Fecha(dd-mm-yy)" en formato DD/MM/YYYY (si está recortada usa "${hoyDDMMAAAA}")
+    - Ubicación: si es Pachuca / Pachuca de Soto -> "LOCAL"; si el municipio coincide con el tabulador usa el nombre exacto del tabulador; si NO está en el tabulador escribe solo el nombre limpio del municipio en MAYÚSCULAS sin estado ni país (ej. "ZAPOTLAN DE JUAREZ").
     {
       "tipo": "SINIESTRO",
       "fecha": "DD/MM/YYYY",
-      "aseguradora": "INBURSA" si folio inicia con 705 o 305; "SPT" si inicia con 67; "CRABI" si inicia con 2026; sino la aseguradora en mayúsculas,
-      "reporte": "número de reporte o folio",
-      "ubicacion": "UBICACION EXACTA DEL TABULADOR EN MAYUSCULAS (ej. LOCAL, TULANCINGO, APAN, ARCO NORTE (TULANCINGO), etc.)",
-      "vehiculo": "VEHICULO EN MAYUSCULAS (ej. BMW NEGRO, VERSA, URVAN, etc.)"
+      "aseguradora": "CHUBB" si es pantalla Reporte de Autos o folio inicia con QA/DA; "INBURSA" si inicia con 705 o 305; "SPT" si inicia con 67; "CRABI" si inicia con 2026; sino la aseguradora en mayúsculas,
+      "reporte": "número de siniestro o folio",
+      "ubicacion": "UBICACION EN MAYUSCULAS",
+      "vehiculo": "VEHICULO EN MAYUSCULAS (ej. NISSAN VERSA 2023 ROJO, KIA FORTE 2022 GRIS, etc.)"
     }
 
     OPCIÓN 2: COMBUSTIBLE (bomba de gasolina, ticket y/o tablero con odómetro. Si vienen varias fotos, consolida ambos datos)
@@ -377,13 +384,32 @@ function agregarSiniestro(ss, data) {
   const reporte = (data.reporte || "S/N").toString().trim();
   let aseguradora = (data.aseguradora || "").toString().trim().toUpperCase();
 
-  // Validación estricta con la regla de validación de datos de la Columna B
-  const aseguradorasValidas = ["INBURSA", "MAPFRE", "SPT", "CRABI", "PRIMERO", "MAPS"];
+  // Validación con la regla de validación de datos de la Columna B
+  const aseguradorasValidas = ["INBURSA", "MAPFRE", "SPT", "CRABI", "PRIMERO", "MAPS", "CHUBB"];
   if (aseguradorasValidas.indexOf(aseguradora) === -1) {
-    if (reporte.startsWith("705") || reporte.startsWith("305")) aseguradora = "INBURSA";
+    if (/^(QA|DA)\d/i.test(reporte) || reporte.indexOf("CHUBB") !== -1) aseguradora = "CHUBB";
+    else if (reporte.startsWith("705") || reporte.startsWith("305")) aseguradora = "INBURSA";
     else if (reporte.startsWith("67")) aseguradora = "SPT";
     else if (reporte.startsWith("2026")) aseguradora = "CRABI";
     else aseguradora = "SPT";
+  }
+
+  // Si la columna B tiene validación VALUE_IN_LIST y falta la nueva aseguradora (ej. CHUBB), agregarla automáticamente
+  try {
+    const cellB = sheet.getRange(targetRow, 2);
+    const rule = cellB.getDataValidation();
+    if (rule && rule.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) {
+      const vals = rule.getCriteriaValues();
+      const list = vals[0] || [];
+      const showDropdown = vals[1] !== false;
+      if (list.indexOf(aseguradora) === -1) {
+        const newList = list.concat([aseguradora]);
+        const newRule = rule.copy().requireValueInList(newList, showDropdown).build();
+        sheet.getRange(2, 2, Math.max(sheet.getMaxRows() - 1, 100), 1).setDataValidation(newRule);
+      }
+    }
+  } catch (dvErr) {
+    Logger.log("Aviso validación Col B: " + dvErr.toString());
   }
 
   const ubicacion = (data.ubicacion || "LOCAL").toUpperCase();

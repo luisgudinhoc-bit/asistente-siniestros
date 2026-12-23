@@ -77,34 +77,65 @@ class SiniestrosAIParser:
 
         prompt = f"""
         Eres un asistente de inteligencia artificial para un ajustador de seguros automotriz en México.
-        Analiza cuidadosamente la(s) imagen(es) provista(s) (que pueden ser 1 o varias imágenes juntas, como capturas de chats de despacho, fotos de bombas de gasolina, odómetro en el tablero, o tickets de combustible).
+        Analiza cuidadosamente la(s) imagen(es) provista(s) (que pueden ser 1 o varias imágenes juntas, como capturas de chats de despacho, pantallas de sistemas de cabina como "Reporte de Autos", correos de asignación, fotos de bombas de gasolina, odómetro en el tablero, o tickets de combustible).
 
         Fecha actual de referencia:
         - Para Siniestros (DD/MM/YYYY): "{hoy_ddmmaaaa}"
         - Para Combustible (YYYY-MM-DD): "{hoy_yyyymmdd}"
 
-        Lista oficial de ubicaciones del tabulador (debes hacer coincidir exactamente la ubicación con alguna de estas):
+        Lista oficial de ubicaciones del tabulador (usa el nombre exacto de esta lista cuando el municipio coincida):
         {json.dumps(UBICACIONES_VALIDAS, ensure_ascii=False)}
 
-        Debes clasificar el envío en UNO de estos dos tipos y devolver ÚNICAMENTE el objeto JSON correspondiente:
+        REGLAS DE CLASIFICACIÓN Y EXTRACCIÓN DE SINIESTROS:
+        1. FORMATO PANTALLA DE ESCRITORIO "Reporte de Autos" (CHUBB):
+           - Se reconoce porque es una ventana clásica de Windows con campos como "Reporte de Autos (ACTUALIZAR)", "Localización", "No. Reporte" (ej. R26L...), "Siniestro" (ej. QA26L... o DA26L...), "Bien afectado", "Tercero(s)", "Oficina", "Coincidencias Sap", "Teléfonos Donde Localizar Asegurado".
+           - "aseguradora": SIEMPRE es "CHUBB".
+           - "reporte": SIEMPRE usa el valor del campo "Siniestro" (ej. "QA26L019633", "QA26L019745", "QA26L019762"). NO uses "No. Reporte" (R26L...) si existe el campo "Siniestro".
+           - "fecha": toma "Fecha(dd-mm-yy)" en "Ocurrencia del Siniestro" o "Envío" en "Envio Ajustador" en formato DD/MM/YYYY (ej. "17/12/2026"). Si la parte superior está recortada y no se ve la fecha, usa "{hoy_ddmmaaaa}".
+           - "vehiculo": toma el texto del campo "Bien afectado" en MAYÚSCULAS (ej. "NISSAN VERSA 2023 ROJO", "NISSAN SENTRA 2019 ROJO", "KIA FORTE 2022 GRIS"). Ignora el campo "Tercero(s)" salvo que "Bien afectado" esté vacío.
+           - "ubicacion": revisa el campo "Lugar" (y "Calle"/"Colonia"):
+             * Si es Pachuca / Pachuca de Soto / Mineral de la Reforma (ciudad base), pon "LOCAL".
+             * Si el municipio coincide con una ubicación del tabulador (ej. "TULANCINGO DE BRAVO" -> "TULANCINGO", "APAN" -> "APAN", "ACTOPAN" -> "ACTOPAN", "TIZAYUCA" -> "TIZAYUCA", "TULA DE ALLENDE" -> "TULA", "SAN AGUSTIN TLAXIACA" -> "SAN AGUSTIN TLAX", "TEPEAPULCO" -> "TEPEAPULCO", "HUASCA DE OCAMPO" -> "HUASCA", "VILLAS DE TEZONTEPEC" -> "VILLAS DE TEZONTEPEC", "ATITALAQUIA" -> "ATITALAQUIA", "SINGUILUCAN" -> "SINGUILUCAN", "REAL DEL MONTE" / "MINERAL DEL MONTE" -> "REAL DEL MONTE", "SANTIAGO DE ANAYA" -> "SANTIAGO DE ANAYA", "CD SAHAGUN" -> "CD SAHAGUN", o tramos de Arco Norte / Casetas), usa EXACTAMENTE el nombre del tabulador.
+             * Si el municipio NO está en el tabulador (ej. "ZAPOTLAN DE JUAREZ, HIDALGO, MEXICO" o "ACATLAN" o "XICOTEPEC"), escribe ÚNICAMENTE el nombre limpio del municipio en MAYÚSCULAS SIN estado ni país (ej. "ZAPOTLAN DE JUAREZ").
+
+        2. OTROS FORMATOS DE SINIESTRO (WhatsApp, Gmail, Cabina SPT/INBURSA/CRABI/MAPFRE/PRIMERO/MAPS):
+           - "aseguradora": "INBURSA" si el folio empieza con 705 o 305; "SPT" si empieza con 67 o dice sptseguros; "CRABI" si empieza con 2026 o dice Crabi; "CHUBB" si el folio empieza con QA o DA o dice Chubb; o el nombre explícito en MAYÚSCULAS.
+           - "reporte": número de folio o reporte limpio.
+           - "ubicacion": sigue las mismas reglas (Pachuca -> "LOCAL", si coincide con el tabulador usa el nombre exacto del tabulador, si no está en el tabulador pon solo el nombre del municipio en MAYÚSCULAS).
+           - "vehiculo": vehículo del asegurado en MAYÚSCULAS.
+
+        Debes clasificar el envío en UNO de estos tipos y devolver ÚNICAMENTE el objeto JSON correspondiente:
 
         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        TIPO 1: "SINIESTRO"
-        Aplica si la imagen es una captura de pantalla de WhatsApp / cabina de despacho (ej. grupos de despacho de ajustes asignando un siniestro, reporte, vehículo, etc.).
-        Estructura requerida:
+        TIPO 1A: "SINIESTRO" (1 solo siniestro, o varias fotos que pertenecen al mismo folio)
         {{
             "tipo": "SINIESTRO",
-            "fecha": "DD/MM/YYYY" (ej: "{hoy_ddmmaaaa}", o la fecha indicada en la captura),
-            "aseguradora": "INBURSA" si el folio empieza con 705 o 305; "SPT" si empieza con 67; "CRABI" si empieza con 2026; o el nombre explícito si es otra en mayúsculas,
-            "reporte": "Número de folio o reporte de siniestro (solo dígitos o clave limpia)",
-            "ubicacion": "Ubicación en MAYÚSCULAS coincidiendo exactamente con la lista del tabulador (ej: 'LOCAL', 'TULANCINGO', 'APAN', 'CD SAHAGUN', 'ARCO NORTE (TULANCINGO)', 'ARCO NORTE (SANCTORUM)', etc.). Si es en la ciudad base usa 'LOCAL'.",
-            "vehiculo": "Vehículo en MAYÚSCULAS (ej: 'BMW NEGRO', 'URVAN', 'VERSA', 'TSURU', 'RAM', etc.)"
+            "fecha": "DD/MM/YYYY",
+            "aseguradora": "CHUBB" | "INBURSA" | "SPT" | "CRABI" | "MAPFRE" | "PRIMERO" | "MAPS",
+            "reporte": "Folio o número de siniestro limpio",
+            "ubicacion": "UBICACION EN MAYUSCULAS",
+            "vehiculo": "VEHICULO EN MAYUSCULAS"
+        }}
+
+        ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        TIPO 1B: "SINIESTROS_MULTIPLES" (SOLO si se enviaron varias capturas juntas en un mismo álbum y corresponden a DIFERENTES siniestros/folios)
+        {{
+            "tipo": "SINIESTROS_MULTIPLES",
+            "items": [
+                {{
+                    "tipo": "SINIESTRO",
+                    "fecha": "DD/MM/YYYY",
+                    "aseguradora": "...",
+                    "reporte": "...",
+                    "ubicacion": "...",
+                    "vehiculo": "..."
+                }}
+            ]
         }}
 
         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         TIPO 2: "COMBUSTIBLE"
         Aplica si la(s) imagen(es) muestran una bomba dispensadora de gasolina, ticket de recarga de combustible, y/o el tablero con odómetro del vehículo (pueden venir varias fotos en el mismo grupo, ej. una de la bomba y otra del odómetro, debes consolidar ambos datos en un solo JSON).
-        Estructura requerida:
         {{
             "tipo": "COMBUSTIBLE",
             "fecha": "YYYY-MM-DD" (ej: "{hoy_yyyymmdd}"),
@@ -158,9 +189,9 @@ class SiniestrosAIParser:
                 {{
                     "tipo": "SINIESTRO",
                     "fecha": "DD/MM/YYYY",
-                    "aseguradora": "INBURSA" si el folio empieza con 705 o 305; "SPT" si empieza con 67; "CRABI" si empieza con 2026; sino la aseguradora en mayúsculas,
-                    "reporte": "número de reporte",
-                    "ubicacion": "UBICACION DEL TABULADOR EN MAYUSCULAS",
+                    "aseguradora": "INBURSA" si el folio empieza con 705 o 305; "SPT" si empieza con 67; "CRABI" si empieza con 2026; "CHUBB" si el folio empieza con QA o DA o dice Chubb; sino la aseguradora en mayúsculas,
+                    "reporte": "número de reporte o siniestro",
+                    "ubicacion": "UBICACION DEL TABULADOR EN MAYUSCULAS (usa LOCAL para Pachuca; si el municipio no está en el tabulador pon el nombre limpio del municipio en MAYUSCULAS)",
                     "vehiculo": "VEHICULO EN MAYUSCULAS"
                 }}
                 """
@@ -178,13 +209,21 @@ class SiniestrosAIParser:
         texto_upper = texto.upper()
         
         # Reporte
+        chubb_match = re.search(r'\b((?:QA|DA)\d{2}[A-Z]\d{5,8})\b', texto_upper)
         rep_match = re.search(r'\b(\d{5,10})\b', texto)
-        reporte = rep_match.group(1) if rep_match else "S/N"
+        if chubb_match:
+            reporte = chubb_match.group(1)
+        elif rep_match:
+            reporte = rep_match.group(1)
+        else:
+            reporte = "S/N"
         if "ALE" in texto_upper:
             reporte = "ALE"
 
         # Aseguradora
-        if reporte.startswith("705") or reporte.startswith("305"):
+        if reporte.startswith("QA") or reporte.startswith("DA") or "CHUBB" in texto_upper:
+            aseguradora = "CHUBB"
+        elif reporte.startswith("705") or reporte.startswith("305"):
             aseguradora = "INBURSA"
         elif reporte.startswith("67"):
             aseguradora = "SPT"
@@ -192,7 +231,7 @@ class SiniestrosAIParser:
             aseguradora = "CRABI"
         else:
             aseguradora = "SPT"
-            for cia in ["INBURSA", "SPT", "CRABI", "QUALITAS", "GNP", "AXA", "CHUBB"]:
+            for cia in ["CHUBB", "INBURSA", "SPT", "CRABI", "MAPFRE", "PRIMERO", "MAPS", "QUALITAS", "GNP", "AXA"]:
                 if cia in texto_upper:
                     aseguradora = cia
                     break

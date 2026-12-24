@@ -84,6 +84,22 @@ function doGet(e) {
   })).setMimeType(ContentService.MimeType.JSON);
 }
 
+/**
+ * Mantiene despierto el servidor de Render 24/7 sin depender de cron-job.org.
+ * Configurar en Apps Script -> Activadores (reloj) -> Añadir activador:
+ *   Función: mantenerBotDespierto | Fuente: Según tiempo | Cada 5 minutos
+ */
+function mantenerBotDespierto() {
+  try {
+    UrlFetchApp.fetch("https://asistente-siniestros.onrender.com/health", {
+      method: "get",
+      muteHttpExceptions: true
+    });
+  } catch (e) {
+    Logger.log("Aviso ping keep-alive: " + e.toString());
+  }
+}
+
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // MANEJO DE FOTOS Y ÁLBUMES (MEDIA GROUPS)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
